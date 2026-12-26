@@ -58,7 +58,7 @@ body{grid-template-columns:310px minmax(0,1fr) 350px}
 <small>Missed one? Pause on it, pick its name, then draw a box around its word.</small>
 <div class="row"><select id="type"></select><button id="mark">Draw box</button></div><div id="tpls"></div>
 <div class="row"><button id="zone">Mark bowling area</button></div><small>One box covering where bowlers run in, on both sides.</small><div id="zones"></div>
-<details><summary>Save or load tickers</summary><div class="row"><button id="pout">Save to file</button><label>Load <input type="file" id="pin" accept=".json"></label></div></details></details></section>
+<div class="row"><button id="share" style="flex:1">Save app with my tickers</button></div><small>Makes a copy of this app with your tickers already in the dropdown, to give to others.</small><details><summary>Back up or load tickers</summary><div class="row"><button id="pout">Save to file</button><label>Load <input type="file" id="pin" accept=".json"></label></div></details></details></section>
 <section><h2>2. Create highlights</h2>
 <div class="row">Total video length <input type="number" id="target" placeholder="Auto" min="1"> minutes</div><small>Leave as Auto to include the key moments, up to 25 minutes.</small><small id="rec"></small>
 <div class="row">Each clip ends <select id="post"><option>3</option><option selected>5</option><option>8</option><option>10</option></select> s after the graphic</div>
@@ -92,7 +92,9 @@ body{grid-template-columns:310px minmax(0,1fr) 350px}
 </aside>
 
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script id="builtin" type="application/json">[]</script>
 <script>
+const SOURCE='<!DOCTYPE html>\n'+document.documentElement.outerHTML;
 const $=id=>document.getElementById(id),v=$('v'),box=$('box');
 const TYPES=['Wicket','Six','Four','End of over','End of innings','End of match','New batter card'];
 const RANK={'New batter card':1.5,'End of innings':0,'End of match':0,Wicket:1,Six:2,Four:3,Manual:1,'End of over':4};
@@ -103,6 +105,11 @@ const save=(k,d)=>{try{localStorage.setItem(k,JSON.stringify(d))}catch(e){}};
 const load=k=>{try{return JSON.parse(localStorage.getItem(k))||[]}catch(e){return[]}};
 let profs=load('hl-profiles'),cur=0;
 if(!profs.length)profs=[{name:'My ticker',tpls:load('hl-templates'),tol:28,pre:30,post:3,zone:null}];
+// tickers built into this copy of the app; a newer copy updates them
+const builtin=JSON.parse($('builtin').textContent);
+if(builtin.length){profs=profs.filter(q=>q.tpls.length);
+  builtin.forEach(b=>{const i=profs.findIndex(q=>q.name===b.name);if(i<0)profs.push(b);else if(profs[i].stamp!==b.stamp)profs[i]=b});
+  save('hl-profiles',profs)}
 function persist(){Object.assign(profs[cur],{tpls,tol:$('tol').value,pre:$('pre').value,post:$('post').value});save('hl-profiles',profs);save('hl-current',cur)}
 function use(i){cur=profs[i]?i:0;const q=profs[cur];q.zones=q.zones||(q.zone?[q.zone]:[]);tpls=q.tpls;if(!q.v2){q.post=5;q.v2=1}['tol','pre','post'].forEach(k=>$(k).value=q[k]);
   $('prof').innerHTML='';profs.forEach((x,n)=>$('prof').add(new Option(x.name,n)));$('prof').value=cur;save('hl-current',cur);showTpls();$('setup').open=!tpls.length}
@@ -112,6 +119,14 @@ $('post').onchange=()=>{persist();events.forEach(e=>e.card||(e.to=Math.min(v.dur
 $('pnew').onclick=()=>{const n=busy?null:prompt('Ticker name (for example, Big Bash)');if(!n)return;profs.push({name:n,tpls:[],tol:28,pre:30,post:3,zone:null});use(profs.length-1);persist()};
 $('pdel').onclick=()=>{if(busy||profs.length<2||!confirm('Delete '+profs[cur].name+'?'))return;profs.splice(cur,1);use(0);persist()};
 $('pout').onclick=()=>{persist();const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(profs)]));a.download='ticker-profiles.json';a.click()};
+$('share').onclick=()=>{if(busy)return;persist();
+  const stamp=Date.now(),ready=profs.filter(q=>q.tpls.length);
+  if(!ready.length){$('lstat').textContent='Set up a ticker first.';return}
+  ready.forEach(q=>q.stamp=stamp);save('hl-profiles',profs);
+  const json=JSON.stringify(ready).replace(/</g,'\\u003c');
+  const html=SOURCE.replace(/(<script id="builtin" type="application\/json">)[\s\S]*?(<\/script>)/,(m,a,b)=>a+json+b);
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([html],{type:'text/html'}));a.download='cricket-highlights-with-tickers.html';a.click();
+  $('lstat').textContent=`Saved a copy with ${ready.length} ticker(s) to your Downloads folder.`};
 $('pin').onchange=async e=>{if(busy||!e.target.files[0])return;try{const d=JSON.parse(await e.target.files[0].text());if(!d[0].tpls)throw 0;profs=d;use(0);persist()}catch(x){$('status').textContent='That is not a ticker backup file.'}};
 
 let handle=null;
