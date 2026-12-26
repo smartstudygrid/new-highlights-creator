@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cricket Highlight Maker</title>
+<style>
+:root{--bg:#eef3f0;--card:#fff;--ink:#10241a;--mute:#5b7066;--line:#d5e2da;--side:#0e3b2a;--gold:#f2b833;--ball:#b32d35;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0c1511;--card:#15241c;--ink:#e8f1eb;--mute:#9bb3a6;--line:#2b4236;--side:#0a281d;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;display:grid;grid-template-columns:320px 1fr;height:100vh;background:var(--bg);color:var(--ink);font:14px/1.45 "Segoe UI",sans-serif}
+aside{background:var(--side);color:#e9f4ee;overflow-y:auto;padding:18px}
+main{overflow-y:auto;padding:22px}
+h1{margin:0;font:700 24px/1.1 "Bahnschrift","Segoe UI",sans-serif}
+.seam{height:5px;margin:10px 0 4px;border-top:2px dashed #fff8;background:var(--ball)}
+h2{margin:0 0 8px;font-size:15px;color:var(--gold)}
+section{padding:14px 0;border-bottom:1px solid #ffffff22}
+small{display:block;opacity:.75;margin-bottom:8px}
+button,select,input{font:inherit;padding:7px 11px;border:1px solid var(--line);border-radius:7px;background:var(--card);color:var(--ink)}
+button{cursor:pointer}button:hover{filter:brightness(1.12)}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+aside button,aside select,aside input{background:#ffffff14;border-color:#ffffff33;color:#fff}
+aside option{color:#000}
+aside input[type=number]{width:68px}
+aside .main{background:var(--gold);border-color:var(--gold);color:#1d1600;font-weight:600}
+.row{display:flex;flex-wrap:wrap;gap:7px;align-items:center;margin:7px 0}
+.row .main,#export{flex:1}#export{width:100%}
+#file{width:100%}
+.stage{position:relative;background:#000;border-radius:12px;overflow:hidden;max-width:calc(62vh * 16 / 9);margin:auto}
+video{width:100%;display:block}
+canvas#box{position:absolute;inset:0;width:100%;height:100%;display:none;cursor:crosshair}
+.jump{justify-content:center}
+#total{font:600 18px "Bahnschrift","Segoe UI",sans-serif;margin:18px 0 8px}
+.ev{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;margin-bottom:6px;background:var(--card);border:1px solid var(--line);border-radius:9px}
+.ev b{width:120px}.ev span{flex:1;min-width:140px;color:var(--mute);font-variant-numeric:tabular-nums}
+#list:empty::after{content:"No clips yet. Choose a video, teach the graphics, then scan.";color:var(--mute)}
+@media(max-width:760px){body{display:block;height:auto}}
+.how{font-style:normal;font-size:12px;padding:2px 9px;border-radius:20px;border:1px solid var(--line)}.how.up{background:#17804f;border-color:#17804f;color:#fff}
+body{grid-template-columns:310px minmax(0,1fr) 350px}
+.stage{max-width:calc(75vh * 16 / 9)}
+#list{padding:8px 0}
+#right .ev{background:#ffffff10;border-color:#ffffff26;padding:8px;gap:6px}
+#right .ev b{width:auto}#right .ev span{order:1;flex-basis:100%;color:#bcd5c8}#right .ev button{order:2}
+#right .ev button{padding:3px 8px;font-size:12px}
+@media(max-width:1300px){body{grid-template-columns:265px minmax(0,1fr) 295px}aside{padding:12px}main{padding:12px}}
+@media(max-width:1000px){body{grid-template-columns:270px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}body>aside{grid-row:1/3}main{grid-column:2;grid-row:1}body>#right{grid-column:2;grid-row:2;overflow-y:auto}}
+@media(max-width:760px){body{display:block;height:auto}}
+</style>
+</head>
+<body>
+<aside>
+<h1>Highlight Maker</h1><div class="seam"></div>
+<section><h2>Match video</h2><button id="pick" hidden>Choose video</button><input type="file" id="file" accept="video/mp4,video/*"><small id="vname"></small><small>Your video stays on this computer.</small></section>
+<section><details id="setup" open><summary><h2 style="display:inline">1. Set up your ticker (once)</h2></summary><small>Pick a saved ticker or make a new one.</small>
+<div class="row"><select id="prof"></select><button id="pnew">New</button><button id="pdel">Delete</button></div>
+<div class="row"><button class="main" id="learn">Learn graphics automatically</button></div>
+<div id="lbox" hidden><progress id="prog" max="1" style="width:100%"></progress><canvas id="peek" style="width:100%;border-radius:6px"></canvas></div><div id="lstat" aria-live="polite"></div>
+<small>Missed one? Pause on it, pick its name, then draw a box around its word.</small>
+<div class="row"><select id="type"></select><button id="mark">Draw box</button></div><div id="tpls"></div>
+<div class="row"><button id="zone">Mark bowling area</button></div><small>One box covering where bowlers run in, on both sides.</small><div id="zones"></div>
+<details><summary>Save or load tickers</summary><div class="row"><button id="pout">Save to file</button><label>Load <input type="file" id="pin" accept=".json"></label></div></details></details></section>
+<section><h2>2. Create highlights</h2>
+<div class="row">Total video length <input type="number" id="target" placeholder="Auto" min="1"> minutes</div><small>Leave as Auto to include the key moments, up to 25 minutes.</small><small id="rec"></small>
+<div class="row">Each clip ends <select id="post"><option>3</option><option selected>5</option><option>8</option><option>10</option></select> s after the graphic</div>
+<small>Each clip starts at the bowler's run-up.</small>
+<div class="row">If no run-up is found, start <input type="number" id="pre" value="30"> s before the graphic</div>
+<details><summary>Advanced scanning</summary><div class="row">Check the video every <input type="number" id="step" value="1" min="0.5" step="0.5"> s</div><small>2 is faster, but may miss short graphics.</small>
+<div class="row">Matching looseness <input type="number" id="tol" value="28" min="5" max="80"></div><small>Raise it if graphics are missed. Lower it if wrong ones are found.</small></details>
+<div class="row"><button class="main" id="scan">Create highlights</button><button id="stop">Stop</button></div><div id="status" aria-live="polite"></div></section>
+
+
+
+</aside>
+<main>
+<div class="stage"><video id="v"></video><canvas id="box"></canvas></div>
+<div class="row"><button id="pp">Play / Pause</button><input type="range" id="bar" min="0" max="1000" value="0" style="flex:1;padding:0" aria-label="Video position"><span id="time">00:00:00</span></div>
+<div class="row jump"><button data-j="-10">−10 s</button><button data-j="-2">−2 s</button><button data-j="2">+2 s</button><button data-j="10">+10 s</button></div>
+
+</main>
+<aside id="right">
+<section><h2>3. Check your clips</h2>
+<div class="row"><button id="fit">Fit to video length</button><button id="runs">Find run-ups again</button></div>
+<div class="row"><button id="apply">Reset all clip timings</button><button id="add">Add a clip here</button></div>
+<div id="total"></div>
+<small>Wrong clip? Press Play, pause as the bowler starts running, then press Start here.</small>
+</section>
+<div id="list"></div>
+<section><h2>4. Make the video</h2><div class="row">Transition <select id="fx"><option value="mix">Broadcast mix</option><option value="sweep">Colour sweep</option><option value="white">White flash</option><option value="black">Black fade</option><option value="none">None</option></select></div>
+<button class="main" id="export">Save video maker</button>
+<small>In Chrome or Edge the Save window opens in your video's folder: press Save, and allow it if asked about the file type. Then double-click the .bat file there. If Windows blocks it: right-click, Properties, Unblock.</small><div id="xstat" aria-live="polite"></div></section>
+<section><button id="reset">Start this match again</button><small>Clears the clips. Your tickers are kept.</small></section>
+</aside>
+
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script>
+const $=id=>document.getElementById(id),v=$('v'),box=$('box');
+const TYPES=['Wicket','Six','Four','End of over','End of innings','End of match','New batter card'];
+const RANK={'New batter card':1.5,'End of innings':0,'End of match':0,Wicket:1,Six:2,Four:3,Manual:1,'End of over':4};
+let tpls=[],events=[],name='',stop=false,busy=false,playEnd=null;
+TYPES.forEach(t=>$('type').add(new Option(t)));
+const fmt=s=>[s/3600,s/60%60,s%60].map(n=>String(Math.floor(n)).padStart(2,'0')).join(':');
+const save=(k,d)=>{try{localStorage.setItem(k,JSON.stringify(d))}catch(e){}};
+const load=k=>{try{return JSON.parse(localStorage.getItem(k))||[]}catch(e){return[]}};
+let profs=load('hl-profiles'),cur=0;
+if(!profs.length)profs=[{name:'My ticker',tpls:load('hl-templates'),tol:28,pre:30,post:3,zone:null}];
+function persist(){Object.assign(profs[cur],{tpls,tol:$('tol').value,pre:$('pre').value,post:$('post').value});save('hl-profiles',profs);save('hl-current',cur)}
+function use(i){cur=profs[i]?i:0;const q=profs[cur];q.zones=q.zones||(q.zone?[q.zone]:[]);tpls=q.tpls;if(!q.v2){q.post=5;q.v2=1}['tol','pre','post'].forEach(k=>$(k).value=q[k]);
+  $('prof').innerHTML='';profs.forEach((x,n)=>$('prof').add(new Option(x.name,n)));$('prof').value=cur;save('hl-current',cur);showTpls();$('setup').open=!tpls.length}
+$('prof').onchange=()=>{if(!busy)use(+$('prof').value)};
+['tol','pre'].forEach(k=>$(k).onchange=persist);
+$('post').onchange=()=>{persist();events.forEach(e=>e.card||(e.to=Math.min(v.duration||e.to,e.at+ +$('post').value)));render()};
+$('pnew').onclick=()=>{const n=busy?null:prompt('Ticker name (for example, Big Bash)');if(!n)return;profs.push({name:n,tpls:[],tol:28,pre:30,post:3,zone:null});use(profs.length-1);persist()};
+$('pdel').onclick=()=>{if(busy||profs.length<2||!confirm('Delete '+profs[cur].name+'?'))return;profs.splice(cur,1);use(0);persist()};
+$('pout').onclick=()=>{persist();const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(profs)]));a.download='ticker-profiles.json';a.click()};
+$('pin').onchange=async e=>{if(busy||!e.target.files[0])return;try{const d=JSON.parse(await e.target.files[0].text());if(!d[0].tpls)throw 0;profs=d;use(0);persist()}catch(x){$('status').textContent='That is not a ticker backup file.'}};
+
+let handle=null;
+function openVideo(f,h){stop=false;handle=h;name=f.name;playEnd=null;delete $('scan').dataset.ok;$('status').textContent='';$('vname').textContent=h?name:'';
+  if(v.src)URL.revokeObjectURL(v.src);v.src=URL.createObjectURL(f);events=load('hl-'+name);render()}
+const busyMsg=()=>{if(busy)$('status').textContent='Press Stop before choosing another video.';return busy};
+$('file').onchange=e=>{const f=e.target.files[0];if(f&&!busyMsg())openVideo(f,null)};
+// Chrome and Edge give a file "handle", which lets the video maker be saved in the video's own folder
+if(window.showOpenFilePicker){$('file').hidden=true;$('pick').hidden=false}
+$('pick').onclick=async()=>{if(busyMsg())return;
+  try{const [h]=await showOpenFilePicker({id:'match',types:[{description:'Video',accept:{'video/*':['.mp4','.m4v','.mov','.mkv','.webm','.ts','.avi']}}]});openVideo(await h.getFile(),h)}
+  catch(x){if(x.name!=='AbortError'){$('file').hidden=false;$('pick').hidden=true}}};
+v.onerror=()=>$('status').textContent='This browser cannot play the file. Convert it to MP4 (H.264) first.';
+document.querySelectorAll('[data-j]').forEach(b=>b.onclick=()=>{if(!busy)v.currentTime+=+b.dataset.j});
+
+const small=document.createElement('canvas');small.width=48;small.height=27;
+const sx=small.getContext('2d',{willReadFrequently:true});
+function grab(r){sx.drawImage(v,r[0]*v.videoWidth,r[1]*v.videoHeight,r[2]*v.videoWidth,r[3]*v.videoHeight,0,0,48,27);
+  return Array.from(sx.getImageData(0,0,48,27).data).filter((_,i)=>i%4!==3)}
+const diff=(a,b)=>a.reduce((s,x,i)=>s+Math.abs(x-b[i]),0)/a.length;
+
+let start=null,zoning=false;
+function paint(r){const c=box.getContext('2d');c.clearRect(0,0,box.width,box.height);c.lineWidth=4;
+  const line=(q,col)=>{c.strokeStyle=col;c.strokeRect(q[0]*box.width,q[1]*box.height,q[2]*box.width,q[3]*box.height)};
+  profs[cur].zones.forEach(q=>line(q,'#00e5ff'));if(r)line(r,'#ffea00')}
+const markZone=n=>{$('mark').onclick();zoning=n};
+$('zone').onclick=()=>markZone('Bowling area');
+$('mark').onclick=()=>{zoning=false;if(!v.videoWidth||busy)return;v.pause();box.width=v.videoWidth;box.height=v.videoHeight;box.style.display='block';paint()};
+const pos=e=>{const r=box.getBoundingClientRect();return[(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height].map(n=>Math.min(1,Math.max(0,n)))};
+const rect=(a,b)=>[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.abs(a[0]-b[0]),Math.abs(a[1]-b[1])];
+box.onpointerdown=e=>{start=pos(e);box.setPointerCapture(e.pointerId)};
+box.onpointermove=e=>{if(start)paint(rect(start,pos(e)))};
+box.onpointerup=e=>{if(!start)return;const r=rect(start,pos(e));start=null;box.style.display='none';
+  if(r[2]<.02||r[3]<.02)return;
+  if(zoning){profs[cur].zones=[[...r,zoning]]}else tpls.push({type:$('type').value,rect:r,px:grab(r)});
+  persist();showTpls()};
+function showTpls(){$('tpls').innerHTML='';$('zones').innerHTML='';
+  profs[cur].zones.forEach((z,i)=>{const b=document.createElement('button');b.textContent=(z[4]||'Zone')+' ✕';b.title='Remove';
+    b.onclick=()=>{if(busy)return;profs[cur].zones.splice(i,1);persist();showTpls()};$('zones').append(b,' ')});tpls.forEach((t,i)=>{const b=document.createElement('button');b.textContent=t.type+' ✕';const m=document.createElement('canvas');m.width=48;m.height=27;m.style.cssText='width:64px;vertical-align:middle;margin-right:6px';
+  const im=new ImageData(48,27);for(let k=0;k<1296;k++)im.data.set([t.px[k*3],t.px[k*3+1],t.px[k*3+2],255],k*4);m.getContext('2d').putImageData(im,0,0);b.prepend(m);b.title='Remove';
+  b.onclick=()=>{if(busy)return;tpls.splice(i,1);persist();showTpls()};$('tpls').append(b,' ')})}
+
+const seek=t=>new Promise(res=>{v.addEventListener('seeked',res,{once:true});v.currentTime=t});
+const clip=(type,at)=>({type,at,from:Math.max(0,at-+$('pre').value),to:Math.min(v.duration,at+ +$('post').value),on:true});
+$('stop').onclick=()=>stop=true;
+$('scan').onclick=async()=>{
+  if(busy)return;if(!v.duration||!tpls.length){$('status').textContent='Choose a video and set up your ticker first (step 1).';return}
+  if(events.length&&!$('scan').dataset.ok){$('scan').dataset.ok=1;$('status').textContent='This replaces your clips. Press Create highlights again to confirm.';return}
+  delete $('scan').dataset.ok;busy=true;stop=false;events=[];v.pause();
+  const step=Math.max(.5,+$('step').value||1),tol=+$('tol').value,last={};
+  for(let t=0;t<v.duration&&!stop;t+=step){
+    await seek(t);
+    for(const p of tpls){
+      if(diff(grab(p.rect),p.px)>tol)continue;
+      if(p.type==='New batter card'){const end=Math.min(v.duration,t+step);
+        if(last[p.type]===undefined||t-last[p.type]>step*2+1)events.push({type:p.type,at:t,from:Math.max(0,t-step),to:end,on:true,card:true});
+        else events.filter(e=>e.card).pop().to=end}
+      else if(last[p.type]===undefined||t-last[p.type]>15)events.push(clip(p.type,t));
+      last[p.type]=t;
+    }
+    $('status').textContent=`Scanned ${fmt(t)} of ${fmt(v.duration)}. Found ${events.length}.`;
+  }
+  busy=false;render();if(!stop){await findRuns();$('fit').onclick()}
+};
+async function findRuns(){
+  const zones=profs[cur].zones.flatMap(z=>[0,1,2].map(k=>[z[0]+k*z[2]/3,z[1],z[2]/3,z[3]]));if(busy||!v.duration)return;
+  if(!zones.length){$('status').textContent+=' Mark a bowling zone to set clip starts automatically.';return}
+  busy=true;stop=false;v.pause();let found=0;
+  const list=events.filter(e=>['Wicket','Six','Four'].includes(e.type));
+  for(const [i,e] of list.entries()){
+    if(stop)break;$('status').textContent=`Finding run-up ${i+1} of ${list.length}`;
+    let prev=[],first=null,sum=0,n=0,best=null;
+    for(let t=Math.max(0,e.at-40);t<=e.at-2;t+=.5){
+      await seek(t);const px=zones.map(grab),m=prev.length?Math.max(...px.map((x,k)=>diff(x,prev[k]))):0;prev=px;
+      if(m>6){if(first===null)first=t;sum+=m;n++;if(n>=3&&(!best||sum/n>best.score))best={at:first,score:sum/n}}
+      else{first=null;sum=n=0}
+    }
+    e.run=!!best;if(best){e.manual=false;e.from=Math.max(0,best.at-1);e.to=Math.min(v.duration,e.at+ +$('post').value);found++}
+  }
+  busy=false;render();$('status').textContent=`Run-up found for ${found} of ${list.length} clips. Please check them.`;
+}
+$('runs').onclick=findRuns;
+
+function total(){return merged().reduce((s,c)=>s+c[1]-c[0],0)}
+function merged(){const out=[];events.filter(e=>e.on&&e.to>e.from).sort((a,b)=>a.from-b.from).forEach(e=>{
+  const l=out[out.length-1];if(l&&e.from<=l[1])l[1]=Math.max(l[1],e.to);else out.push([e.from,e.to])});return out}
+const how=e=>e.manual?'Start set by you':e.card?'While the card is on screen':e.run?'Bowler run-up':e.type==='Manual'?'Added by you':`${Math.round(e.at-e.from)} s before graphic${e.run===false?' (no run-up found)':''}`;
+function render(){
+  events.sort((a,b)=>a.at-b.at);$('list').innerHTML='';
+  events.forEach(e=>{const d=document.createElement('div');d.className='ev';
+    d.innerHTML=`<input type="checkbox" ${e.on?'checked':''}><b>${e.type}</b><em class="how${e.run?' up':''}">${how(e)}</em><span>${fmt(e.from)} to ${fmt(e.to)}</span><button>Play</button><button>Start here</button><button>End here</button><button>Delete</button>`;
+    const [c,play,s,en,del]=d.querySelectorAll('input,button');
+    c.onchange=()=>{e.on=c.checked;render()};
+    play.onclick=()=>{if(busy)return;v.currentTime=e.from;playEnd=e.to;v.play();v.scrollIntoView()};
+    s.onclick=()=>{e.manual=true;e.run=undefined;const len=e.to-e.from;e.from=Math.max(0,v.currentTime-3);if(e.to<=e.from+5)e.to=e.from+len;render()};
+    en.onclick=()=>{if(v.currentTime>e.from){e.to=v.currentTime;render()}};
+    del.onclick=()=>{events.splice(events.indexOf(e),1);render()};
+    $('list').append(d)});
+  $('total').textContent=`${events.filter(e=>e.on).length} clips, total ${fmt(total())}. Run-up: ${events.filter(e=>e.on&&e.run).length}, timed before graphic: ${events.filter(e=>e.on&&!e.run&&!e.manual&&!e.card&&e.type!=='Manual').length}`;
+  const on=events.map(e=>e.on);events.forEach(e=>e.on=e.type!=='End of over');
+  $('rec').textContent=events.length?`Recommended: ${Math.min(25,Math.ceil(total()/60))} min`:'';events.forEach((e,i)=>e.on=on[i]);
+  if(name)save('hl-'+name,events);
+}
+v.ontimeupdate=()=>{if(playEnd&&v.currentTime>=playEnd){v.pause();playEnd=null}};
+$('apply').onclick=()=>{events=events.map(e=>e.card?e:({...clip(e.type,e.at),on:e.on}));render()};
+$('add').onclick=()=>{if(v.duration){events.push(clip('Manual',v.currentTime));render()}};
+$('fit').onclick=()=>{const own=+$('target').value,max=(own||25)*60;events.forEach(e=>e.on=false);
+  events.filter(e=>own||e.type!=='End of over').sort((a,b)=>RANK[a.type]-RANK[b.type]||a.at-b.at).forEach(e=>{e.on=true;if(total()>max)e.on=false});render()};
+
+$('export').onclick=async()=>{
+  const tell=x=>$('xstat').textContent=x;tell('');
+  if(busy){tell('Press Stop first.');return}
+  const list=merged();if(!list.length){tell('There are no ticked clips to export.');return}
+  const src=name.replace(/%/g,'%%');
+  const L=['@echo off','chcp 65001 >nul','cd /d "%~dp0"','where ffmpeg >nul 2>nul || (echo FFmpeg is not installed. Open Command Prompt, run: winget install Gyan.FFmpeg & pause & exit /b)',`if not exist "${src}" (echo Video not found. Move this file into the same folder as your match video. & pause & exit /b)`,'if not exist clips mkdir clips','if exist list.txt del list.txt'];
+  list.forEach((c,i)=>{const n=String(i+1).padStart(3,'0');
+    const len=c[1]-c[0],types=events.filter(e=>e.on&&e.at>=c[0]-1&&e.from>=c[0]&&e.from<c[1]).map(e=>e.type);
+    let st=$('fx').value;if(st==='mix')st=types.includes('Wicket')?'white':types.some(t=>t==='Six'||t==='Four')?'sweep':'black';
+    const f=st==='none'?0:Math.min(st==='black'?.4:.3,len/3),o=(len-f).toFixed(2);
+    const sound=f?`-af "afade=t=in:st=0:d=${f},afade=t=out:st=${o}:d=${f}" `:'';
+    let fx='';
+    if(st==='black'||st==='white')fx=`-vf "fade=t=in:st=0:d=${f}:color=${st},fade=t=out:st=${o}:d=${f}:color=${st}" `+sound;
+    if(st==='sweep')fx=`-filter_complex "color=c=0x0e8f6a:s=${v.videoWidth}x${v.videoHeight}[p];[0:v][p]overlay=x='if(lt(t,${f}),W*t/${f},if(gt(t,${o}),-W+W*(t-${o})/${f},W))':shortest=1[v]" -map "[v]" -map 0:a? `+sound;
+    L.push(`ffmpeg -nostdin -y -v error -ss ${c[0].toFixed(2)} -i "${src}" -t ${(c[1]-c[0]).toFixed(2)} ${fx}-c:v libx264 -preset veryfast -crf 20 -pix_fmt yuv420p -c:a aac -ar 48000 clips\\${n}.mp4 || goto :fail`,
+      `echo file 'clips/${n}.mp4'>>list.txt`,`echo Clip ${i+1} of ${list.length} done`)});
+  L.push('ffmpeg -nostdin -y -v error -f concat -safe 0 -i list.txt -c copy highlights.mp4 || goto :fail','echo Finished: highlights.mp4','pause','exit /b',':fail','echo Something went wrong. Check the message above.','pause');
+  const data=new Blob([L.join('\r\n')]);
+  if(window.showSaveFilePicker){
+    try{const o={suggestedName:'make_highlights.bat',types:[{description:'Video maker',accept:{'text/plain':['.bat']}}]};if(handle)o.startIn=handle;
+      const out=await showSaveFilePicker(o),w=await out.createWritable();await w.write(data);await w.close();
+      tell('Saved. Open your video folder and double-click '+out.name+'.');return}
+    catch(x){if(x.name==='AbortError'){tell('Not saved.');return}}
+  }
+  const a=document.createElement('a');a.href=URL.createObjectURL(data);a.download='make_highlights.bat';a.click();
+  tell('Downloaded to your Downloads folder. Move it into your video folder, then double-click it.');
+};
+const toggle=()=>{if(!busy&&v.duration){playEnd=null;v.paused?v.play():v.pause()}};
+$('pp').onclick=v.onclick=toggle;
+$('bar').oninput=()=>{if(!busy&&v.duration)v.currentTime=$('bar').value/1000*v.duration};
+v.addEventListener('timeupdate',()=>{if(!v.duration)return;$('bar').value=v.currentTime/v.duration*1000;$('time').textContent=fmt(v.currentTime)+' / '+fmt(v.duration)});
+$('reset').onclick=()=>{
+  if(busy){$('status').textContent='Press Stop before resetting.';return}
+  if(!confirm('Clear all clips for this match?'))return;
+  events=[];playEnd=null;delete $('scan').dataset.ok;$('status').textContent='';
+  if(v.duration){v.pause();v.currentTime=0}render()};
+const WORDS={Six:/^SIX$/,Four:/^FOUR$/,Wicket:/^(OUT|WICKET)$/};
+const LINES={'New batter card':/CAREER/,'End of over':/END OF (THE )?OVER|OVER SUMMARY/,'End of innings':/END OF (THE )?INNINGS|INNINGS BREAK/,'End of match':/MATCH SUMMARY|WON BY/};
+$('learn').onclick=async()=>{
+  const say=x=>$('lstat').textContent=x;
+  if(busy)return;if(!v.duration){say('Choose a match video first.');return}
+  if(!window.Tesseract){say('Auto-learn needs the internet. Connect and reload the page.');return}
+  busy=true;stop=false;v.pause();let w,note='';
+  const c=$('peek'),g=c.getContext('2d',{willReadFrequently:true});c.width=1280;c.height=Math.round(1280*v.videoHeight/v.videoWidth);
+  const have=new Set(tpls.map(t=>t.type)),from=v.currentTime;
+  const learn=(type,b)=>{if(have.has(type))return;const r=[b.x0/c.width,b.y0/c.height,(b.x1-b.x0)/c.width,(b.y1-b.y0)/c.height];
+    tpls.push({type,rect:r,px:grab(r)});have.add(type);persist();showTpls();note=`Just learned ${type} at ${fmt(v.currentTime)}.`};
+  $('lbox').hidden=false;$('learn').textContent='Learning… press Stop to end';$('learn').after($('stop'));
+  try{
+    say('Loading the text reader…');w=await Tesseract.createWorker('eng');
+    for(let t=from;t<v.duration&&!stop&&have.size<TYPES.length;t+=2){
+      await seek(t);$('prog').value=(t-from)/(v.duration-from);
+      for(const flip of [false,true]){
+        g.drawImage(v,0,0,c.width,c.height);
+        if(flip){const im=g.getImageData(0,0,c.width,c.height),d=im.data;for(let k=0;k<d.length;k+=4){const x=(d[k]+d[k+1]+d[k+2])/3>170?0:255;d[k]=d[k+1]=d[k+2]=x}g.putImageData(im,0,0)}
+        const {data}=await w.recognize(c);
+        data.words.forEach((x,i)=>{const txt=x.text.toUpperCase().replace(/[^A-Z]/g,''),prev=(data.words[i-1]?.text||'').toUpperCase();
+          for(const k in WORDS)if(x.confidence>50&&WORDS[k].test(txt)&&prev!=='NOT')learn(k,x.bbox)});
+        data.lines.forEach(l=>{for(const k in LINES)if(l.confidence>45&&LINES[k].test(l.text.toUpperCase()))learn(k,l.bbox)});
+      }
+      g.drawImage(v,0,0,c.width,c.height);
+      say(`Reading ${fmt(t)} of ${fmt(v.duration)}. Learned ${have.size} of ${TYPES.length}: ${[...have].join(', ')||'none yet'}. ${note}`);
+    }
+    const missing=TYPES.filter(k=>!have.has(k));
+    say(`Finished. Learned: ${[...have].join(', ')||'none'}.${missing.length?' Still missing: '+missing.join(', ')+'. Draw a box for these by hand.':''}`);
+  }catch(x){say('Auto-learn failed. Check your internet, or draw the boxes by hand.')}
+  if(w)await w.terminate();busy=false;$('lbox').hidden=true;$('learn').textContent='Learn graphics automatically';$('scan').after($('stop'));
+};
+use(load('hl-current')*1||0);render();
+</script>
+</body>
+</html>
