@@ -141,7 +141,7 @@ async function repoTickers(){
   }catch(x){$('lstat').textContent='Could not get the shared tickers. Reload the page to try again.'}}
 
 let handle=null;
-function openVideo(f,h){stop=false;handle=h;name=f.name;playEnd=null;delete $('scan').dataset.ok;$('status').textContent='';$('vname').textContent=h?name:'';
+function openVideo(f,h){stop=false;handle=h;seekMs=null;name=f.name;playEnd=null;delete $('scan').dataset.ok;$('status').textContent='';$('vname').textContent=h?name:'';
   if(v.src)URL.revokeObjectURL(v.src);v.src=URL.createObjectURL(f);events=load('hl-'+name);render()}
 const busyMsg=()=>{if(busy)$('status').textContent='Press Stop before choosing another video.';return busy};
 $('file').onchange=e=>{const f=e.target.files[0];if(f&&!busyMsg())openVideo(f,null)};
@@ -181,6 +181,33 @@ function showTpls(){$('tpls').innerHTML='';$('zones').innerHTML='';
   b.onclick=()=>{if(busy)return;tpls.splice(i,1);persist();showTpls()};$('tpls').append(b,' ')})}
 
 const seek=t=>new Promise(res=>{v.addEventListener('seeked',res,{once:true});v.currentTime=t});
+// Calls look(time) about every `step` seconds between from and to. Playing fast is much quicker than
+// seeking to each point. look() may return a later time to skip to.
+let seekMs=null;
+async function timeSeeks(){const mid=v.duration/2;await seek(mid);const began=performance.now();
+  for(let i=1;i<=6&&!stop;i++)await seek(Math.min(v.duration,mid+i));seekMs=(performance.now()-began)/6}
+async function sweep(from,to,step,look){
+  if(seekMs===null)await timeSeeks();
+  await seek(from);let next=from;
+  // playing fast covers about 10 s of video per second; seek instead when seeking beats that
+  if(v.requestVideoFrameCallback&&seekMs>step*100){
+    const muted=v.muted;v.muted=true;let rate=8,prev=from,id,timer;
+    try{
+      v.playbackRate=rate;await v.play();
+      await new Promise(done=>{
+        const frame=(now,m)=>{const t=m.mediaTime;
+          if(stop||t>to)return done();
+          // slow down if this computer cannot keep up, so that graphics are not jumped over
+          if(!v.seeking&&t>=prev){rate=t-prev>step*.6?Math.max(1,rate*.8):Math.min(16,rate*1.03);v.playbackRate=rate}
+          if(!v.seeking&&t>=next-.05){const jump=look(t);next=Math.max(t+step*.75,jump||0);
+            if(jump){if(jump>=Math.min(to,v.duration-.1))return done();v.currentTime=jump}prev=jump||t}
+          else if(!v.seeking)prev=t;
+          id=v.requestVideoFrameCallback(frame)};
+        id=v.requestVideoFrameCallback(frame);
+        timer=setInterval(()=>{if(stop||v.ended)done()},300)});
+    }finally{clearInterval(timer);v.cancelVideoFrameCallback(id);v.pause();v.playbackRate=1;v.muted=muted}
+  }else for(let t=from;t<=to&&!stop;){await seek(t);const jump=look(t);t=Math.max(t+step,jump||0)}
+}
 const clip=(type,at)=>({type,at,from:Math.max(0,at-+$('pre').value),to:Math.min(v.duration,at+ +$('post').value),on:true});
 $('stop').onclick=()=>stop=true;
 $('scan').onclick=async()=>{
@@ -188,18 +215,21 @@ $('scan').onclick=async()=>{
   if(events.length&&!$('scan').dataset.ok){$('scan').dataset.ok=1;$('status').textContent='This replaces your clips. Press Create highlights again to confirm.';return}
   delete $('scan').dataset.ok;busy=true;stop=false;events=[];v.pause();
   const step=Math.max(.5,+$('step').value||1),tol=+$('tol').value,last={};
-  for(let t=0;t<v.duration&&!stop;t+=step){
-    await seek(t);
+  const began=Date.now();
+  try{await sweep(0,v.duration,step,t=>{let jump=0;
     for(const p of tpls){
       if(diff(grab(p.rect),p.px)>tol)continue;
       if(p.type==='New batter card'){const end=Math.min(v.duration,t+step);
         if(last[p.type]===undefined||t-last[p.type]>step*2+1)events.push({type:p.type,at:t,from:Math.max(0,t-step),to:end,on:true,card:true});
         else events.filter(e=>e.card).pop().to=end}
-      else if(last[p.type]===undefined||t-last[p.type]>15)events.push(clip(p.type,t));
+      else{if(last[p.type]===undefined||t-last[p.type]>15)events.push(clip(p.type,t));
+        // no other graphic is expected for 10 s after a wicket, six or four
+        if(['Wicket','Six','Four'].includes(p.type))jump=t+10}
       last[p.type]=t;
     }
-    $('status').textContent=`Scanned ${fmt(t)} of ${fmt(v.duration)}. Found ${events.length}.`;
-  }
+    const left=(Date.now()-began)/1000*(v.duration-t)/Math.max(t,1);
+    $('status').textContent=`Scanned ${fmt(t)} of ${fmt(v.duration)}. Found ${events.length}.${t>60?` About ${Math.ceil(left/60)} min left.`:''} Keep this tab visible.`;
+    return jump})}catch(x){busy=false;render();$('status').textContent='The scan stopped: the video could not be played. Press Create highlights again.';return}
   busy=false;render();if(!stop){await findRuns();$('fit').onclick()}
 };
 async function findRuns(){
@@ -210,11 +240,10 @@ async function findRuns(){
   for(const [i,e] of list.entries()){
     if(stop)break;$('status').textContent=`Finding run-up ${i+1} of ${list.length}`;
     let prev=[],first=null,sum=0,n=0,best=null;
-    for(let t=Math.max(0,e.at-40);t<=e.at-2;t+=.5){
-      await seek(t);const px=zones.map(grab),m=prev.length?Math.max(...px.map((x,k)=>diff(x,prev[k]))):0;prev=px;
+    await sweep(Math.max(0,e.at-40),Math.max(0,e.at-2),.5,t=>{const px=zones.map(grab),m=prev.length?Math.max(...px.map((x,k)=>diff(x,prev[k]))):0;prev=px;
       if(m>6){if(first===null)first=t;sum+=m;n++;if(n>=3&&(!best||sum/n>best.score))best={at:first,score:sum/n}}
       else{first=null;sum=n=0}
-    }
+    });
     e.run=!!best;if(best){e.manual=false;e.from=Math.max(0,best.at-1);e.to=Math.min(v.duration,e.at+ +$('post').value);found++}
   }
   busy=false;render();$('status').textContent=`Run-up found for ${found} of ${list.length} clips. Please check them.`;
