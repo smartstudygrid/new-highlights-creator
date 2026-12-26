@@ -60,7 +60,7 @@ body{grid-template-columns:310px minmax(0,1fr) 350px}
 <div class="row"><button id="zone">Mark bowling area</button></div><small>One box covering where bowlers run in, on both sides.</small><div id="zones"></div>
 <div class="row"><button id="share" style="flex:1">Save app with my tickers</button></div><small>Makes a copy of this app with your tickers already in the dropdown, to give to others.</small><details><summary>Back up or load tickers</summary><div class="row"><button id="pout">Save this ticker</button><label>Load <input type="file" id="pin" accept=".json"></label></div></details></details></section>
 <section><h2>2. Create highlights</h2>
-<div class="row">Total video length <input type="number" id="target" placeholder="Auto" min="1"> minutes</div><small>Leave as Auto to include the key moments, up to 25 minutes.</small><small id="rec"></small>
+<div class="row">Total video length <input type="number" id="target" placeholder="Auto" min="1"> minutes</div><small>Leave as Auto to include every clip found, however long. Enter a number only if you want a shorter video.</small><small id="rec"></small>
 <div class="row">Each clip ends <select id="post"><option>3</option><option selected>5</option><option>8</option><option>10</option></select> s after the graphic</div>
 <small>Each clip starts at the bowler's run-up.</small>
 <div class="row">If no run-up is found, start <input type="number" id="pre" value="30"> s before the graphic</div>
@@ -237,15 +237,15 @@ function render(){
     del.onclick=()=>{events.splice(events.indexOf(e),1);render()};
     $('list').append(d)});
   $('total').textContent=`${events.filter(e=>e.on).length} clips, total ${fmt(total())}. Run-up: ${events.filter(e=>e.on&&e.run).length}, timed before graphic: ${events.filter(e=>e.on&&!e.run&&!e.manual&&!e.card&&e.type!=='Manual').length}`;
-  const on=events.map(e=>e.on);events.forEach(e=>e.on=e.type!=='End of over');
-  $('rec').textContent=events.length?`Recommended: ${Math.min(25,Math.ceil(total()/60))} min`:'';events.forEach((e,i)=>e.on=on[i]);
+  const on=events.map(e=>e.on);events.forEach(e=>e.on=true);
+  $('rec').textContent=events.length?`All clips: ${fmt(total())}`:'';events.forEach((e,i)=>e.on=on[i]);
   if(name)save('hl-'+name,events);
 }
 v.ontimeupdate=()=>{if(playEnd&&v.currentTime>=playEnd){v.pause();playEnd=null}};
 $('apply').onclick=()=>{events=events.map(e=>e.card?e:({...clip(e.type,e.at),on:e.on}));render()};
 $('add').onclick=()=>{if(v.duration){events.push(clip('Manual',v.currentTime));render()}};
-$('fit').onclick=()=>{const own=+$('target').value,max=(own||25)*60;events.forEach(e=>e.on=false);
-  events.filter(e=>own||e.type!=='End of over').sort((a,b)=>RANK[a.type]-RANK[b.type]||a.at-b.at).forEach(e=>{e.on=true;if(total()>max)e.on=false});render()};
+$('fit').onclick=()=>{const own=+$('target').value,max=own*60;events.forEach(e=>e.on=!own);
+  if(own)[...events].sort((a,b)=>RANK[a.type]-RANK[b.type]||a.at-b.at).forEach(e=>{e.on=true;if(total()>max)e.on=false});render()};
 
 $('export').onclick=async()=>{
   const tell=x=>$('xstat').textContent=x;tell('');
