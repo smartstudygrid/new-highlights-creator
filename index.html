@@ -58,7 +58,7 @@ body{grid-template-columns:310px minmax(0,1fr) 350px}
 <small>Missed one? Pause on it, pick its name, then draw a box around its word.</small>
 <div class="row"><select id="type"></select><button id="mark">Draw box</button></div><div id="tpls"></div>
 <div class="row"><button id="zone">Mark bowling area</button></div><small>One box covering where bowlers run in, on both sides.</small><div id="zones"></div>
-<div class="row"><button id="share" style="flex:1">Save app with my tickers</button></div><small>Makes a copy of this app with your tickers already in the dropdown, to give to others.</small><details><summary>Back up or load tickers</summary><div class="row"><button id="pout">Save to file</button><label>Load <input type="file" id="pin" accept=".json"></label></div></details></details></section>
+<div class="row"><button id="share" style="flex:1">Save app with my tickers</button></div><small>Makes a copy of this app with your tickers already in the dropdown, to give to others.</small><details><summary>Back up or load tickers</summary><div class="row"><button id="pout">Save this ticker</button><label>Load <input type="file" id="pin" accept=".json"></label></div></details></details></section>
 <section><h2>2. Create highlights</h2>
 <div class="row">Total video length <input type="number" id="target" placeholder="Auto" min="1"> minutes</div><small>Leave as Auto to include the key moments, up to 25 minutes.</small><small id="rec"></small>
 <div class="row">Each clip ends <select id="post"><option>3</option><option selected>5</option><option>8</option><option>10</option></select> s after the graphic</div>
@@ -118,16 +118,27 @@ $('prof').onchange=()=>{if(!busy)use(+$('prof').value)};
 $('post').onchange=()=>{persist();events.forEach(e=>e.card||(e.to=Math.min(v.duration||e.to,e.at+ +$('post').value)));render()};
 $('pnew').onclick=()=>{const n=busy?null:prompt('Ticker name (for example, Big Bash)');if(!n)return;profs.push({name:n,tpls:[],tol:28,pre:30,post:3,zone:null});use(profs.length-1);persist()};
 $('pdel').onclick=()=>{if(busy||profs.length<2||!confirm('Delete '+profs[cur].name+'?'))return;profs.splice(cur,1);use(0);persist()};
-$('pout').onclick=()=>{persist();const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(profs)]));a.download='ticker-profiles.json';a.click()};
-$('share').onclick=()=>{if(busy)return;persist();
-  const stamp=Date.now(),ready=profs.filter(q=>q.tpls.length);
-  if(!ready.length){$('lstat').textContent='Set up a ticker first.';return}
-  ready.forEach(q=>q.stamp=stamp);save('hl-profiles',profs);
-  const json=JSON.stringify(ready).replace(/</g,'\\u003c');
-  const html=SOURCE.replace(/(<script id="builtin" type="application\/json">)[\s\S]*?(<\/script>)/,(m,a,b)=>a+json+b);
-  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([html],{type:'text/html'}));a.download='cricket-highlights-with-tickers.html';a.click();
-  $('lstat').textContent=`Saved a copy with ${ready.length} ticker(s) to your Downloads folder.`};
-$('pin').onchange=async e=>{if(busy||!e.target.files[0])return;try{const d=JSON.parse(await e.target.files[0].text());if(!d[0].tpls)throw 0;profs=d;use(0);persist()}catch(x){$('status').textContent='That is not a ticker backup file.'}};
+// one ticker per file, named after it (Big Bash -> bigbash.json)
+$('pout').onclick=()=>{persist();const q=profs[cur];if(!q.tpls.length){$('lstat').textContent='Set up this ticker first.';return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify([q])]));a.download=(q.name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,'')||'ticker')+'.json';a.click()};
+const valid=d=>Array.isArray(d)&&d.length&&d.every(q=>q&&q.name&&Array.isArray(q.tpls));
+function addTickers(list){const keep=profs[cur].name;profs=profs.filter(q=>q.tpls.length);
+  list.forEach(b=>{const i=profs.findIndex(q=>q.name===b.name);if(i<0)profs.push(b);else profs[i]=b});
+  const n=profs.findIndex(q=>q.name===keep);use(n<0?0:n);save('hl-profiles',profs)}
+$('pin').onchange=async e=>{const f=e.target.files[0];if(busy||!f)return;try{const d=JSON.parse(await f.text());if(!valid(d))throw 0;addTickers(d)}catch(x){$('lstat').textContent='That is not a ticker file.'}e.target.value=''};
+// on GitHub Pages, every ticker .json file in the repository appears in the dropdown
+async function repoTickers(){
+  if(!location.hostname.endsWith('.github.io'))return;
+  const owner=location.hostname.split('.')[0],parts=location.pathname.split('/').filter(x=>x&&!x.endsWith('.html')),repo=parts[0]||location.hostname;
+  try{const r=await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/${parts.slice(1).join('/')}`);if(!r.ok)throw 0;
+    const found=[];
+    for(const f of await r.json()){if(f.type!=='file'||!/\.json$/i.test(f.name))continue;
+      try{const d=await(await fetch(encodeURIComponent(f.name),{cache:'no-cache'})).json();
+        if(valid(d))d.forEach(q=>found.push({...q,src:f.sha}))}catch(x){}}
+    // keep the user's own changes until the file in the repository changes
+    const fresh=found.filter(b=>!profs.some(q=>q.name===b.name&&q.src===b.src));
+    if(fresh.length&&!busy)addTickers(fresh)
+  }catch(x){$('lstat').textContent='Could not get the shared tickers. Reload the page to try again.'}}
 
 let handle=null;
 function openVideo(f,h){stop=false;handle=h;name=f.name;playEnd=null;delete $('scan').dataset.ok;$('status').textContent='';$('vname').textContent=h?name:'';
@@ -304,7 +315,7 @@ $('learn').onclick=async()=>{
   }catch(x){say('Auto-learn failed. Check your internet, or draw the boxes by hand.')}
   if(w)await w.terminate();busy=false;$('lbox').hidden=true;$('learn').textContent='Learn graphics automatically';$('scan').after($('stop'));
 };
-use(load('hl-current')*1||0);render();
+use(load('hl-current')*1||0);render();repoTickers();
 </script>
 </body>
 </html>
